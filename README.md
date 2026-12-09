@@ -5,7 +5,7 @@
 ## Usage
 Install Rust with `rustup` ([click here](https://rustup.rs) for more information):
 ```bash 
-$ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 Then `cd` to this directory. Run the following:
 ```bash
@@ -13,14 +13,14 @@ cargo build --release
 ```
 You can now run the binary in two ways: 
 ```bash
-$ cargo run --release -- $PATH # include -v if you want
-$ ./target/release/cadabby $PATH # this also works
+ cargo run --release -- $PATH # include -v if you want
+ ./target/release/cadabby $PATH # this also works
 ```
 When the program begins, you simply need to wait for it to finish running. Warnings about partial errors are printed with the `-v` flag. You will then find your archive made in the current working directory.
 
 To see documentation, run:
 ```bash
-$ cargo doc --open
+ cargo doc --open
 ```
 Click around in your browser for more info. Documentation for all crates used in this repo is presented. This project's documentation is under `cadabby` and `cadabby_core` in the left sidebar.
 
