@@ -12,9 +12,10 @@ use indextree::NodeId;
 use indicatif::{ProgressBar, ProgressStyle};
 use colored::Colorize;
 use tabwriter::TabWriter;
+use dashmap::DashMap;
+use rayon::prelude::*;
 use std::{
     path::PathBuf,
-    collections::HashMap,
     fs::File,
     process,
     io::{Write, stdout},
@@ -36,15 +37,18 @@ struct Cli {
 fn main() -> Result<(), anyhow::Error> {
     let cli = Cli::parse();
     let path = PathBuf::from(cli.path);
-    // TODO for the project:
-    // - get current working directory and use that for stripping paths
-    // - complete the compression code
-    // - write documentation README.md
-    // - get a bunch of empirical numbers of this in different environments
     
     println!("{} {}", "==>".blue(), "Starting Cadabby... 🪄".bright_white().bold());
+    // SAFETY: only directories can pass. we can't pattern match because this is
+    // actually just using the metadata bits from stat()
     if !path.is_dir() {
 	eprintln!("{} {}", "error:".red().bold(), "the directory you have entered does not exist.");
+	process::exit(1);
+    } else if path.is_file() {
+	eprintln!("{} {}", "error:".red().bold(), "expected directory, not a file.");
+	process::exit(1);
+    } else if path.is_symlink() {
+	eprintln!("{} {}", "error:".red().bold(), "unsupported symlink.");
 	process::exit(1);
     }
 
@@ -67,6 +71,8 @@ fn main() -> Result<(), anyhow::Error> {
 
     if cli.verbose {
 	for entry in skips {
+	    // TODO: split this out into its own function, since we will
+	    // keep making more skipped entries later on.
 	    let path = match entry.path {
 		// SAFETY: these paths are all descendants, and we don't follow
 		// symlinks, so therefore this should always be valid.
@@ -80,25 +86,27 @@ fn main() -> Result<(), anyhow::Error> {
 	}
     }
 
-    let mut hashes = HashMap::new();
+    let hashes = DashMap::new();
     let pb = ProgressBar::new(files.len() as u64);
     pb.set_style(ProgressStyle::with_template("[{elapsed_precise}] [{wide_bar:.cyan/blue}] {pos}/{len} (ETA: {eta})").unwrap());
 
-    for leaf in files {
+    files.par_iter().try_for_each(|leaf| -> anyhow::Result<()> {
 	// SAFETY: this is always valid UTF-8, or else it would have been skipped
-	let path = abspath(leaf, &tree).into_string().unwrap();
+	let path = abspath(*leaf, &tree).into_string().unwrap();
+	// TODO: handle errors here better.
 	let f = File::open(&path).context("opening file failed")?;
 	let ch = chunkhash(f).context("chunkhashing failed")?;
 	for hash in ch {
-	    let entry = hashes.entry(hash.hash).or_insert(0);
+	    let mut entry = hashes.entry(hash.hash).or_insert(0);
 	    *entry += 1;
 	}
 	pb.inc(1);
-    }
+	Ok(())
+    })?;
     pb.finish();
 
     // f64 is what we need since our ints and our decimals can be quite long
-    let values: Vec<f64> = hashes.values().map(|&v| v as f64).collect();
+    let values: Vec<f64> = hashes.iter().map(|entry| *entry.value() as f64).collect();
     let n = values.len() as f64;
     
     let mean = values.iter().sum::<f64>() / n;
@@ -110,7 +118,7 @@ fn main() -> Result<(), anyhow::Error> {
     let max = values.iter().cloned().fold(f64::NEG_INFINITY, f64::max) as u64;
 
     println!("{} {}", "==>".blue(), "Statistics:".bright_white().bold());
-
+    // burntsushi the goat as always
     let mut tw = TabWriter::new(stdout());
     let dim = |s: String| format!("{}", s.dimmed());
     // column names
@@ -123,10 +131,7 @@ fn main() -> Result<(), anyhow::Error> {
     writeln!(tw, "{}", dim(format!("Hash Count\t{}\t\t", hashes.len()))).unwrap();
     // flush
     tw.flush().unwrap();
-
     println!("(Rounded to nearest decimal).");
-
     println!("{} {}", "==>".blue(), "Success! ✨".bright_white().bold());
-    
     Ok(())
 }
